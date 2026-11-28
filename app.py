@@ -4,6 +4,37 @@ from openpyxl import load_workbook
 from database import read, write, bulk
 
 st.set_page_config(page_title='OPSC Prep', page_icon='📚', layout='wide')
+st.markdown("""
+    <style>
+        #MainMenu {
+            visibility: hidden;
+        }
+
+        footer {
+            visibility: hidden;
+        }
+
+        [data-testid="stToolbar"] {
+            display: none !important;
+        }
+
+        [data-testid="stDecoration"] {
+            display: none !important;
+        }
+
+        .stAppDeployButton {
+            display: none !important;
+        }
+
+        [data-testid="stStatusWidget"] {
+            visibility: hidden;
+        }
+
+        .viewerBadge_container__r5tak {
+            display: none !important;
+        }
+    </style>
+""", unsafe_allow_html=True)
 st.title('OPSC Prep 2027')
 st.caption('Chapter-wise practice • Prelims & Mains')
 FIELDS = ['Question','A','B','C','D','Correct','Explanation','Difficulty']
