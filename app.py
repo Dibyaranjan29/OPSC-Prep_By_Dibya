@@ -14,8 +14,22 @@ st.markdown("""
             visibility: hidden;
         }
 
-        [data-testid="stToolbar"] {
+                [data-testid="stToolbarActions"] {
             display: none !important;
+        }
+
+        [data-testid="stSidebarCollapsedControl"],
+        [data-testid="collapsedControl"] {
+            display: flex !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+        }
+
+        [data-testid="stSidebarCollapsedControl"] button,
+        [data-testid="collapsedControl"] button {
+            background: #4F46E5 !important;
+            color: white !important;
+            border-radius: 8px !important;
         }
 
         [data-testid="stDecoration"] {
@@ -46,8 +60,38 @@ st.markdown("""
 }
     </style>
 """, unsafe_allow_html=True)
-st.title('OPSC Prep 2027')
-st.caption('Chapter-wise practice • Prelims & Mains')
+st.markdown("""<style>
+.stApp {background: radial-gradient(ellipse at 95% 0%, #e0e7ff 0%, transparent 45%), #f1f5fb; color:#172554;}
+.block-container {max-width: 1320px; padding-top: 2rem; padding-bottom: 3rem;}
+[data-testid="stHeader"] {background: transparent;}
+[data-testid="stSidebar"] {background: linear-gradient(160deg,#111c3c,#202c59);}
+[data-testid="stSidebar"] :is(p,label,span,h1,h2,h3) {color:#e2e8f0 !important;}
+[data-testid="stSidebar"] [role="radiogroup"] label {padding: 9px 12px; border-radius: 9px; width:100%;}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {background:#4338ca;}
+[data-testid="stSidebar"] [role="radiogroup"] label:hover {background:#ffffff16;}
+[data-testid="stSidebar"] button {color:#fff; background:#334155;}
+[data-testid="stMetric"] {background:linear-gradient(135deg,#fff,#eef2ff); border:1px solid #dbe4f5; border-radius:18px; padding:18px; box-shadow:0 5px 18px #1725540a;}
+[data-testid="stMetricValue"] {color:#4338ca; font-weight:750;}
+[data-testid="stVerticalBlockBorderWrapper"], [data-testid="stVerticalBlock"]:has(> [data-testid="stVerticalBlockBorderWrapper"]) {border-radius:16px;}
+[data-testid="stVerticalBlockBorderWrapper"] {background:#fff; border-color:#dbe4f5; box-shadow:0 5px 16px #1725540a;}
+[data-testid="stButton"] button, [data-testid="stFormSubmitButton"] button {border-radius:10px; min-height:42px; font-weight:600;}
+button[kind="primary"], button[data-testid="stBaseButton-primary"] {background:#4f46e5 !important; border-color:#4f46e5 !important; color:white !important;}
+button[kind="primary"]:hover {background:#3730a3 !important;}
+[data-testid="stMain"] h1, [data-testid="stMain"] h2, [data-testid="stMain"] h3 {color:#172554; letter-spacing:-.025em;}
+[data-testid="stMain"] h2 {font-size:1.65rem;}
+[data-testid="stMain"] h3 {font-size:1.15rem;}
+.opsc-brand {font-size:1.35rem;font-weight:800;color:#172554; margin-bottom:1rem;}
+.opsc-brand span {color:#6366f1;}
+.opsc-hero {padding:30px 34px;border-radius:22px;background:linear-gradient(115deg,#172554,#4338ca 70%,#6366f1);color:white;box-shadow:0 12px 28px #3730a326; margin-bottom:10px;}
+.opsc-hero small {color:#c7d2fe;letter-spacing:.12em;font-weight:700;}
+.opsc-hero strong {display:block;font-size:clamp(1.5rem,3vw,2.5rem);line-height:1.2;margin:10px 0;}
+.opsc-hero p {color:#e0e7ff;margin:0;}
+.opsc-icon {display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:13px;font-size:24px;}
+@media(max-width:640px){.block-container{padding:1rem}.opsc-hero{padding:22px}.opsc-brand{font-size:1.1rem}}
+</style>""", unsafe_allow_html=True)
+st.markdown('<div class="opsc-brand">◈ OPSC <span>Prep</span> 2027</div>', unsafe_allow_html=True)
+st.sidebar.markdown('## ◈ OPSC Prep')
+st.sidebar.caption('Your civil services study companion')
 FIELDS = ['Question','A','B','C','D','Correct','Explanation','Difficulty']
 INSERT = 'INSERT INTO Questions(ChapterId,'+','.join(FIELDS)+') VALUES (?,?,?,?,?,?,?,?,?)'
 
@@ -82,9 +126,162 @@ def manage_names(table, rows, parent=None):
             if save and name.strip(): write(f'UPDATE {table} SET Name=? WHERE Id=?',name.strip(),item['Id']); done()
             if delete and confirm: write(f'DELETE FROM {table} WHERE Id=?',item['Id']); done('Deleted.')
 
+
+def student_portal():
+    state = st.session_state
+    answers = state.setdefault('answers', {})
+    bookmarks = state.setdefault('bookmarks', set())
+    results = state.setdefault('results', {})
+    nav = st.sidebar.radio('Learning', ['Dashboard', 'Subject practice', 'Saved questions', 'Revision centre', 'Mains practice'], key='student_nav')
+    subjects = read('SELECT * FROM Subjects ORDER BY Name')
+    if nav == 'Dashboard':
+        st.markdown('<div class="opsc-hero"><small>OPSC 2027 · PREPARATION HUB</small><strong>Prepare smarter. Progress every day.</strong><p>Explore subjects, practise questions and revise at your own pace.</p></div>', unsafe_allow_html=True)
+        st.caption('Your progress in this browser session')
+        a,b,c = st.columns(3)
+        a.metric('📝 Questions attempted', len(answers))
+        b.metric('🎯 Accuracy', f'{sum(results.values())/len(results):.0%}' if results else '—')
+        c.metric('🔖 Bookmarks', len(bookmarks))
+        st.subheader('Continue learning')
+        last = state.get('last_chapter')
+        if last:
+            st.write(last[2] + ' / ' + last[3])
+            def resume():
+                state.student_nav = 'Subject practice'
+                state.selected_subject = last[0]
+                state.selected_chapter = last[1]
+            st.button('Resume practice', on_click=resume, type='primary')
+        else:
+            st.info('Choose Subject practice in the sidebar to begin.')
+        st.subheader('Explore subjects')
+    if nav in ('Dashboard','Subject practice','Mains practice'):
+        if nav != 'Dashboard': st.header(nav)
+        if not subjects:
+            st.info('No subjects available yet.'); return
+        def select_subject(sid):
+            state.selected_subject = sid
+            state.selected_chapter = None
+            if state.student_nav == 'Dashboard': state.student_nav = 'Subject practice'
+        subject = next((x for x in subjects if x['Id']==state.get('selected_subject')),None)
+        if nav == 'Dashboard' or subject is None:
+            cols = st.columns(3)
+            for i, item in enumerate(subjects):
+                with cols[i%3]:
+                    with st.container(border=True):
+                        icons = ['📘','🏛️','🌍','📊','🌿','🔬','📚','🧭']
+                        colors = ['#e0e7ff','#fef3c7','#dcfce7','#dbeafe','#f3e8ff']
+                        st.markdown(f'<div class="opsc-icon" style="background:{colors[i%len(colors)]}">{icons[i%len(icons)]}</div>',unsafe_allow_html=True)
+                        st.subheader(item['Name'])
+                        st.button('Explore', key='subject_card'+str(item['Id']), on_click=select_subject, args=(item['Id'],), use_container_width=True)
+            return
+        if st.button('← All subjects'):
+            state.selected_subject=None; state.selected_chapter=None; st.rerun()
+        st.subheader(subject['Name'])
+        chapters = read('SELECT * FROM Chapters WHERE SubjectId=? ORDER BY Name',subject['Id'])
+        chapter = next((x for x in chapters if x['Id']==state.get('selected_chapter')),None)
+        if chapter is None:
+            if not chapters: st.info('No chapters available yet.')
+            cols=st.columns(3)
+            for i,item in enumerate(chapters):
+                with cols[i%3]:
+                    with st.container(border=True):
+                        st.markdown('<div class="opsc-icon" style="background:#e0e7ff">📖</div>',unsafe_allow_html=True)
+                        st.subheader(item['Name'])
+                        if st.button('Open chapter',key='chapter_card'+str(item['Id']),use_container_width=True):
+                            state.selected_chapter=item['Id']; st.rerun()
+            return
+        if st.button('← All chapters'):
+            state.selected_chapter=None; st.rerun()
+        cid=chapter['Id']
+        st.caption(subject['Name']+' / '+chapter['Name'])
+        st.header(chapter['Name'])
+        if nav=='Mains practice':
+            mains=read('SELECT * FROM Mains WHERE ChapterId=? ORDER BY Id',cid)
+            if not mains: st.info('No Mains questions yet.')
+            for q in mains:
+                with st.container(border=True):
+                    st.subheader(q['Question'])
+                    answer=st.text_area('Your answer',key='mainsanswer'+str(q['Id']))
+                    st.caption(f'{len(answer.split())} words')
+                    with st.expander('Answer guidance'): st.write(q['Guidance'])
+            return
+        state.last_chapter=(subject['Id'],cid,subject['Name'],chapter['Name'])
+        questions=read('SELECT * FROM Questions WHERE ChapterId=? ORDER BY Id',cid)
+        scope='chapter'+str(cid)
+    else:
+        st.header(nav)
+        ids=sorted(bookmarks if nav=='Saved questions' else [k for k,v in results.items() if not v])
+        questions=[]
+        for start in range(0,len(ids),200):
+            batch=ids[start:start+200]
+            questions.extend(read('SELECT * FROM Questions WHERE Id IN ('+','.join('?' for _ in batch)+') ORDER BY Id',*batch))
+        scope=nav
+    if not questions:
+        st.info('No questions available in this view.'); return
+    for q in questions:
+        if q['Id'] in answers: results[q['Id']]=answers[q['Id']]==q['Correct']
+    attempted=[q for q in questions if q['Id'] in answers]
+    correct=sum(answers[q['Id']]==q['Correct'] for q in attempted)
+    a,b,c=st.columns(3)
+    a.metric('Completed',f'{len(attempted)} / {len(questions)}')
+    b.metric('Correct',correct)
+    c.metric('Accuracy',f'{correct/len(attempted):.0%}' if attempted else '—')
+    st.progress(len(attempted)/len(questions))
+    if nav=='Subject practice':
+        view=st.radio('Practice filter',['All questions','Bookmarked','Incorrect'],horizontal=True,key='filter'+scope)
+        visible=[q for q in questions if view=='All questions' or (view=='Bookmarked' and q['Id'] in bookmarks) or (view=='Incorrect' and q['Id'] in answers and not results[q['Id']])]
+        if st.button('Reset chapter answers'):
+            for q in questions:
+                answers.pop(q['Id'],None); results.pop(q['Id'],None)
+            state.pop('position'+scope,None); st.rerun()
+    else: visible=questions
+    if not visible: st.info('No matching questions.'); return
+    poskey='position'+scope
+    idx=min(max(state.get(poskey,0),0),len(visible)-1)
+    q=visible[idx]; key=q['Id']; previous=answers.get(key)
+    with st.container(border=True):
+        a,b=st.columns([3,1])
+        a.caption(f'Question {idx+1} of {len(visible)} • {q.get("Difficulty", "")}')
+        if b.button('Unsave' if key in bookmarks else 'Bookmark',key='save'+str(key)):
+            if key in bookmarks: bookmarks.remove(key)
+            else: bookmarks.add(key)
+            st.rerun()
+        st.subheader(q['Question'])
+        if previous is None:
+            with st.form('answer'+str(key)):
+                pick=st.radio('Choose an answer',list('ABCD'),format_func=lambda x:f'{x}. {q[x]}',index=None)
+                if st.form_submit_button('Check answer',type='primary',use_container_width=True):
+                    if pick is None: st.warning('Select an option first.')
+                    else:
+                        answers[key]=pick; results[key]=pick==q['Correct']; st.rerun()
+        else:
+            for letter in 'ABCD':
+                text=f'{letter}. {q[letter]}'
+                if letter==q['Correct']: st.success(text+' — Correct answer')
+                elif letter==previous: st.error(text+' — Your answer')
+                else: st.write(text)
+            st.markdown('**Explanation**'); st.write(q['Explanation'])
+            if nav!='Revision centre' and st.button('Try again',key='retry'+str(key)):
+                answers.pop(key,None); results.pop(key,None); st.rerun()
+        a,b=st.columns(2)
+        if a.button('← Previous',disabled=idx==0,use_container_width=True): state[poskey]=idx-1; st.rerun()
+        if b.button('Next →',disabled=idx==len(visible)-1,use_container_width=True): state[poskey]=idx+1; st.rerun()
+    with st.expander('Question navigation',expanded=True):
+        start=(idx//40)*40
+        st.caption('✓ Correct · × Incorrect · ○ Unanswered')
+        cols=st.columns(8)
+        for i in range(start,min(start+40,len(visible))):
+            item=visible[i]; k=item['Id']; mark='○' if k not in answers else ('✓' if results[k] else '×')
+            if cols[(i-start)%8].button(f'{i+1} {mark}',key='jump'+scope+str(i),type='primary' if i==idx else 'secondary',use_container_width=True):
+                state[poskey]=i; st.rerun()
+        if len(visible)>40:
+            page=st.number_input('Jump to question',min_value=1,max_value=len(visible),value=idx+1,key='jumpnum'+scope+str(idx))
+            if st.button('Go'): state[poskey]=int(page)-1; st.rerun()
+
 try:
     notice()
     page=st.sidebar.radio('Portal',['Student','Admin'])
+    if page=='Student':
+        student_portal(); st.stop()
     if page=='Admin':
         if not st.session_state.get('admin'):
             with st.form('login'):
@@ -105,44 +302,8 @@ try:
     chapter=choose('Chapter',chapters,'chapter'+str(subject['Id']))
     if not chapter: st.stop()
     cid=chapter['Id']
-    questions=read('SELECT * FROM Questions WHERE ChapterId=? ORDER BY Id',cid)
-    mains=read('SELECT * FROM Mains WHERE ChapterId=? ORDER BY Id',cid)
-    if page=='Student':
-        tab=st.radio('Practice',['Prelims MCQs','Mains'],horizontal=True)
-        if tab=='Prelims MCQs':
-            answers=st.session_state.setdefault('answers',{})
-            current=[q for q in questions if q['Id'] in answers]
-            correct = sum(answers[q['Id']]==q['Correct'] for q in current)
-            a,b=st.columns(2)
-            a.metric('Score',f'{correct} / {len(current)}')
-            b.metric('Accuracy',f'{correct/len(current):.0%}' if current else '—')
-            bookmarks=st.session_state.setdefault('bookmarks',set())
-            view=st.radio('Show',['All questions','Bookmarked','Incorrect'],horizontal=True)
-            visible=[q for q in questions if view=='All questions' or (view=='Bookmarked' and q['Id'] in bookmarks) or (view=='Incorrect' and q['Id'] in answers and answers[q['Id']]!=q['Correct'])]
-            if st.button('Reset chapter practice'):
-                for q in questions: answers.pop(q['Id'],None); st.session_state.pop('pick'+str(q['Id']),None)
-                st.rerun()
-            if not questions: st.info('No MCQs yet.')
-            for i,q in enumerate(visible,1):
-                st.subheader(f"{i}. {q['Question']}")
-                key=q['Id']; previous=answers.get(key)
-                if st.button('Remove bookmark' if key in bookmarks else 'Bookmark',key='bookmark'+str(key)):
-                    if key in bookmarks: bookmarks.remove(key)
-                    else: bookmarks.add(key)
-                    st.rerun()
-                pick=st.radio('Choose answer',list('ABCD'),format_func=lambda x:f'{x}. {q[x]}',index=None if previous is None else list('ABCD').index(previous),key='pick'+str(key),disabled=previous is not None)
-                if previous is None and st.button('Check answer',key='check'+str(key),disabled=pick is None): answers[key]=pick; st.rerun()
-                if previous is not None:
-                    if previous==q['Correct']: st.success('Correct!')
-                    else: st.error('Correct answer: '+q['Correct']+'. '+q[q['Correct']])
-                    st.write(q['Explanation'])
-                st.divider()
-        else:
-            if not mains: st.info('No Mains questions yet.')
-            for q in mains:
-                st.subheader(q['Question']); answer=st.text_area('Your answer',key='mainsanswer'+str(q['Id'])); st.caption(f'{len(answer.split())} words')
-                with st.expander('Answer guidance'): st.write(q['Guidance'])
-    elif mode=='MCQs':
+    if mode=='MCQs':
+        questions=read('SELECT * FROM Questions WHERE ChapterId=? ORDER BY Id',cid)
         st.caption(f'{len(questions)} questions in this chapter')
         selected=st.selectbox('Question to edit', [None]+questions,format_func=lambda q:q['Question'] if q else 'Add new question')
         q=selected or {}; key=str(q.get('Id','new'))+str(cid)
@@ -174,6 +335,7 @@ try:
                 else: st.warning('No questions found.')
             finally: wb.close()
     elif mode=='Mains':
+        mains=read('SELECT * FROM Mains WHERE ChapterId=? ORDER BY Id',cid)
         q=st.selectbox('Mains question',[None]+mains,format_func=lambda x:x['Question'] if x else 'Add new') or {}
         with st.form('mains'+str(q.get('Id','new'))+str(cid)):
             text=st.text_area('Question',q.get('Question','')); guide=st.text_area('Answer guidance',q.get('Guidance',''))
