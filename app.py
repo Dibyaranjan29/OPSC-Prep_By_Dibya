@@ -33,6 +33,17 @@ st.markdown("""
         .viewerBadge_container__r5tak {
             display: none !important;
         }
+        [class*="viewerBadge"] {
+    display: none !important;
+}
+
+[data-testid="stAppViewerBadge"] {
+    display: none !important;
+}
+
+[class*="profileContainer"] {
+    display: none !important;
+}
     </style>
 """, unsafe_allow_html=True)
 st.title('OPSC Prep 2027')
