@@ -1,14 +1,17 @@
 
 import os
 from contextlib import closing
-import mysql.connector
+
 import certifi
+import streamlit as st
+from mysql.connector import pooling
 from dotenv import load_dotenv
 
 load_dotenv()
 
 
-def connect():
+@st.cache_resource
+def get_pool():
     host = os.getenv("DB_HOST", "localhost")
 
     config = {
@@ -20,7 +23,6 @@ def connect():
         "connection_timeout": 15
     }
 
-    # Secure connection for cloud database
     if host not in ("localhost", "127.0.0.1"):
         config.update({
             "ssl_disabled": False,
@@ -29,9 +31,19 @@ def connect():
             "ssl_verify_identity": True
         })
 
-    return mysql.connector.connect(**config)
+    return pooling.MySQLConnectionPool(
+        pool_name="opsc_pool",
+        pool_size=5,
+        pool_reset_session=True,
+        **config
+    )
 
 
+def connect():
+    return get_pool().get_connection()
+
+
+@st.cache_data(ttl=300, max_entries=256, show_spinner=False)
 def read(sql, *args):
     with closing(connect()) as conn, closing(
         conn.cursor(dictionary=True)
@@ -49,8 +61,13 @@ def bulk(sql, rows):
         conn.cursor()
     ) as cur:
         try:
-            cur.executemany(sql.replace("?", "%s"), rows)
+            cur.executemany(
+                sql.replace("?", "%s"), rows
+            )
             conn.commit()
         except Exception:
             conn.rollback()
             raise
+
+    # Refresh cached data after successful changes
+    read.clear()
