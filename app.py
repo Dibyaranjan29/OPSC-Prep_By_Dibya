@@ -126,12 +126,42 @@ def manage_names(table, rows, parent=None):
             if delete and confirm: write(f'DELETE FROM {table} WHERE Id=?',item['Id']); done('Deleted.')
 
 
+def url_id(name):
+    try:
+        value = int(st.query_params.get(name, ''))
+        return value if value > 0 else None
+    except (ValueError, TypeError):
+        return None
+
+
+def save_route(nav, subject=None, chapter=None, question=None):
+    route = {'page': nav}
+    for name, value in [('subject', subject), ('chapter', chapter), ('question', question)]:
+        if value is not None:
+            route[name] = str(value)
+    if dict(st.query_params) != route:
+        st.query_params.from_dict(route)
+
+
 def student_portal():
     state = st.session_state
     answers = state.setdefault('answers', {})
     bookmarks = state.setdefault('bookmarks', set())
     results = state.setdefault('results', {})
-    nav = st.sidebar.radio('Learning', ['Dashboard', 'Subject practice', 'Saved questions', 'Revision centre', 'Mains practice'], key='student_nav')
+    pages = ['Dashboard', 'Subject practice', 'Saved questions', 'Revision centre', 'Mains practice']
+    if 'student_nav' not in state:
+        page = st.query_params.get('page', 'Dashboard')
+        state.student_nav = page if page in pages else 'Dashboard'
+    if not state.get('route_initialized'):
+        state.selected_subject = url_id('subject')
+        state.selected_chapter = url_id('chapter')
+        state.restore_question = url_id('question')
+        state.route_initialized = True
+    nav = st.sidebar.radio('Learning', pages, key='student_nav')
+    if nav != 'Subject practice':
+        save_route(nav, state.get('selected_subject') if nav == 'Mains practice' else None,
+                   state.get('selected_chapter') if nav == 'Mains practice' else None)
+        state.restore_question = None
     subjects = read('SELECT * FROM Subjects ORDER BY Name')
     if nav == 'Dashboard':
         st.markdown('<div class="opsc-hero"><small>OPSC 2027 · PREPARATION HUB</small><strong>Prepare smarter. Progress every day.</strong><p>Explore subjects, practise questions and revise at your own pace.</p></div>', unsafe_allow_html=True)
@@ -159,9 +189,12 @@ def student_portal():
         def select_subject(sid):
             state.selected_subject = sid
             state.selected_chapter = None
+            state.restore_question = None
             if state.student_nav == 'Dashboard': state.student_nav = 'Subject practice'
         subject = next((x for x in subjects if x['Id']==state.get('selected_subject')),None)
         if nav == 'Dashboard' or subject is None:
+            save_route(nav)
+            state.restore_question = None
             cols = st.columns(3)
             for i, item in enumerate(subjects):
                 with cols[i%3]:
@@ -178,6 +211,8 @@ def student_portal():
         chapters = read('SELECT * FROM Chapters WHERE SubjectId=? ORDER BY Name',subject['Id'])
         chapter = next((x for x in chapters if x['Id']==state.get('selected_chapter')),None)
         if chapter is None:
+            save_route(nav, subject['Id'])
+            state.restore_question = None
             if not chapters: st.info('No chapters available yet.')
             cols=st.columns(3)
             for i,item in enumerate(chapters):
@@ -194,6 +229,7 @@ def student_portal():
         st.caption(subject['Name']+' / '+chapter['Name'])
         st.header(chapter['Name'])
         if nav=='Mains practice':
+            save_route(nav, subject['Id'], cid)
             mains=read('SELECT * FROM Mains WHERE ChapterId=? ORDER BY Id',cid)
             if not mains: st.info('No Mains questions yet.')
             for q in mains:
@@ -206,6 +242,8 @@ def student_portal():
         state.last_chapter=(subject['Id'],cid,subject['Name'],chapter['Name'])
         questions=read('SELECT * FROM Questions WHERE ChapterId=? ORDER BY Id',cid)
         scope='chapter'+str(cid)
+        if not questions:
+            save_route(nav, subject['Id'], cid)
     else:
         st.header(nav)
         ids=sorted(bookmarks if nav=='Saved questions' else [k for k,v in results.items() if not v])
@@ -235,8 +273,14 @@ def student_portal():
     else: visible=questions
     if not visible: st.info('No matching questions.'); return
     poskey='position'+scope
+    if nav == 'Subject practice':
+        restore = state.pop('restore_question', None)
+        if restore is not None:
+            state[poskey] = next((i for i, item in enumerate(visible) if item['Id'] == restore), 0)
     idx=min(max(state.get(poskey,0),0),len(visible)-1)
     q=visible[idx]; key=q['Id']; previous=answers.get(key)
+    if nav == 'Subject practice':
+        save_route(nav, subject['Id'], cid, key)
     with st.container(border=True):
         a,b=st.columns([3,1])
         a.caption(f'Question {idx+1} of {len(visible)} • {q.get("Difficulty", "")}')
