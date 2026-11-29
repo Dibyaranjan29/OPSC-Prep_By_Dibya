@@ -33,7 +33,7 @@ def get_pool():
 
     return pooling.MySQLConnectionPool(
         pool_name="opsc_pool",
-        pool_size=5,
+        pool_size=2,
         pool_reset_session=True,
         **config
     )
@@ -43,7 +43,7 @@ def connect():
     return get_pool().get_connection()
 
 
-@st.cache_data(ttl=300, max_entries=256, show_spinner=False)
+@st.cache_data(ttl=1800, max_entries=512, show_spinner=False)
 def read(sql, *args):
     with closing(connect()) as conn, closing(
         conn.cursor(dictionary=True)

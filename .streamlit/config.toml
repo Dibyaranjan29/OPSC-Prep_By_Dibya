@@ -1,5 +1,8 @@
+[browser]
+gatherUsageStats = false
+
 [client]
 toolbarMode = "minimal"
 
-[browser]
-gatherUsageStats = false
+[server]
+enableWebsocketCompression = true
