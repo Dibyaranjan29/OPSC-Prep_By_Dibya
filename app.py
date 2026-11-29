@@ -1,6 +1,5 @@
 import os, hmac
 import streamlit as st
-from openpyxl import load_workbook
 from database import read, write, bulk
 
 st.set_page_config(page_title='OPSC Prep', page_icon='📚', layout='wide')
@@ -316,6 +315,7 @@ try:
                 else: write(INSERT,cid,*values); done()
         if selected and st.checkbox('Confirm question deletion',key='del'+key) and st.button('Delete question'): write('DELETE FROM Questions WHERE Id=?',q['Id']); done('Deleted.')
     elif mode=='Excel import':
+        from openpyxl import load_workbook
         st.write('First worksheet headers: '+', '.join(FIELDS))
         upload=st.file_uploader('Upload .xlsx',type=['xlsx'])
         if upload and st.button('Import into selected chapter'):
