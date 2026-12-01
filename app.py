@@ -348,6 +348,67 @@ def student_portal():
             page=st.number_input('Jump to question',min_value=1,max_value=len(visible),value=idx+1,key='jumpnum'+scope+str(idx))
             if st.button('Go'): state[poskey]=int(page)-1; st.rerun()
 
+def bulk_move_mcqs(subjects, cid):
+    st.header('Bulk Move MCQs')
+    st.caption('Select questions from the source chapter above. Only their chapter assignment will change.')
+    rows = read('SELECT Id, Question, Difficulty FROM questions WHERE ChapterId=? ORDER BY Id', cid)
+    if not rows:
+        st.info('No questions in this source chapter.'); return
+    state = st.session_state
+    selection_key = 'bulk_selection_' + str(cid)
+    available = {r['Id'] for r in rows}
+    selected = set(state.get(selection_key, set())) & available
+    search = st.text_input('Search question text', key='bulk_search_'+str(cid)).strip().casefold()
+    matches = [r for r in rows if all(word in r['Question'].casefold() for word in search.split())]
+    st.caption(f'{len(matches)} matching / {len(rows)} source questions')
+    a,b = st.columns(2)
+    if a.button('Select all matching', key='bulk_all_'+str(cid)):
+        selected.update(r['Id'] for r in matches)
+    if b.button('Clear selection', key='bulk_clear_'+str(cid)):
+        selected.clear()
+    # Widget values are synchronized before rendering, including after paging/filtering.
+    page_size = 25
+    pages = max(1, (len(matches)+page_size-1)//page_size)
+    page = st.number_input('Results page', min_value=1, max_value=pages, value=1, step=1,
+                           key='bulk_page_'+str(cid)+'_'+str(pages)+'_'+search)
+    def toggle(qid, widget_key):
+        ids = set(state.get(selection_key, set()))
+        if state[widget_key]: ids.add(qid)
+        else: ids.discard(qid)
+        state[selection_key] = ids
+    for r in matches[(int(page)-1)*page_size:int(page)*page_size]:
+        qid = r['Id']; wk = f'bulk_check_{cid}_{qid}'
+        state[wk] = qid in selected
+        st.checkbox(f"#{qid} · {r['Question']} ({r['Difficulty']})", key=wk,
+                    on_change=toggle, args=(qid,wk))
+    state[selection_key] = selected
+    st.metric('Selected questions', len(selected))
+    st.caption('Selections are retained across search filters and pages within this source chapter.')
+    if selected:
+        with st.expander('Preview all selected questions'):
+            for r in rows:
+                if r['Id'] in selected: st.write(f"#{r['Id']} · {r['Question']}")
+    st.subheader('Destination')
+    ds = choose('Destination subject', subjects, 'bulk_dest_subject_'+str(cid))
+    if not ds: return
+    subs = read('SELECT * FROM subsubjects WHERE SubjectId=? ORDER BY Name', ds['Id'])
+    sub = choose('Destination subsubject', subs, f"bulk_dest_sub_{cid}_{ds['Id']}")
+    if not sub: return
+    chapters = read('SELECT * FROM chapters WHERE SubjectId=? AND SubSubjectId=? AND Id<>? ORDER BY Name', ds['Id'], sub['Id'], cid)
+    dest = choose('Destination chapter', chapters, f"bulk_dest_ch_{cid}_{sub['Id']}")
+    if not dest: return
+    st.write(f"Destination: {ds['Name']} / {sub['Name']} / {dest['Name']}")
+    import hashlib
+    fingerprint = hashlib.sha256(','.join(map(str, sorted(selected))).encode()).hexdigest()[:20]
+    confirm = st.checkbox(f"Confirm moving {len(selected)} selected questions", key=f"bulk_confirm_{cid}_{dest['Id']}_{fingerprint}", disabled=not selected)
+    if st.button('Move selected MCQs', type='primary', disabled=not selected or not confirm):
+        # One transaction via existing bulk helper; source guard prevents moving stale selections from another chapter.
+        bulk('UPDATE questions SET ChapterId=? WHERE Id=? AND ChapterId=?',
+             [(dest['Id'], qid, cid) for qid in sorted(selected)])
+        state[selection_key] = set()
+        done('Bulk move completed. Review the source and destination counts to verify the transfer.')
+
+
 try:
     notice()
     page=st.sidebar.radio('Portal',['Student','Admin'])
@@ -363,7 +424,7 @@ try:
                     else: st.error('Invalid password or admin password not configured.')
             st.stop()
         if st.sidebar.button('Sign out'): st.session_state.admin=False; st.rerun()
-        mode=st.sidebar.radio('Manage',['Subjects','SubSubjects','Chapters','MCQs','Excel import','Mains'])
+        mode=st.sidebar.radio('Manage',['Subjects','SubSubjects','Chapters','MCQs','Bulk Move MCQs','Excel import','Mains'])
     subjects=read('SELECT * FROM subjects ORDER BY Name')
     if page=='Admin' and mode=='Subjects': manage_names('Subjects',subjects); st.stop()
     subject=choose('Subject',subjects,'subject')
@@ -377,6 +438,8 @@ try:
     chapter=choose('Chapter',chapters,'chapter'+str(sub['Id']))
     if not chapter: st.stop()
     cid=chapter['Id']
+    if mode=='Bulk Move MCQs':
+        bulk_move_mcqs(subjects, cid); st.stop()
     if mode=='MCQs':
         questions=read('SELECT * FROM questions WHERE ChapterId=? ORDER BY Id',cid)
         st.caption(f'{len(questions)} questions in this chapter')
