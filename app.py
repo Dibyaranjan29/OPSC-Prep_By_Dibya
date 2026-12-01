@@ -92,7 +92,7 @@ st.markdown('<div class="opsc-brand">◈ OPSC <span>Prep</span> 2027</div>', uns
 st.sidebar.markdown('## ◈ OPSC Prep')
 st.sidebar.caption('Your civil services study companion')
 FIELDS = ['Question','A','B','C','D','Correct','Explanation','Difficulty']
-INSERT = 'INSERT INTO Questions(ChapterId,'+','.join(FIELDS)+') VALUES (?,?,?,?,?,?,?,?,?)'
+INSERT = 'INSERT INTO questions(ChapterId,'+','.join(FIELDS)+') VALUES (?,?,?,?,?,?,?,?,?)'
 
 def choose(label, rows, key):
     if not rows:
@@ -108,22 +108,23 @@ def notice():
 def done(message='Saved successfully.'):
     st.session_state.notice=message; st.rerun()
 
-def manage_names(table, rows, parent=None):
+def manage_names(table, rows, parent=None, subparent=None):
     item=choose('Existing '+table,rows,'manage'+table)
     with st.form('add'+table):
         name=st.text_input('New name',max_chars=200)
         if st.form_submit_button('Add'):
             if not name.strip(): st.error('Enter a name.')
-            elif parent is None: write('INSERT INTO Subjects(Name) VALUES (?)',name.strip()); done()
-            else: write('INSERT INTO Chapters(SubjectId,Name) VALUES (?,?)',parent,name.strip()); done()
+            elif table == 'Subjects': write('INSERT INTO subjects(Name) VALUES (?)',name.strip()); done()
+            elif table == 'SubSubjects': write('INSERT INTO subsubjects(SubjectId,Name) VALUES (?,?)',parent,name.strip()); done()
+            else: write('INSERT INTO chapters(SubjectId,SubSubjectId,Name) VALUES (?,?,?)',parent,subparent,name.strip()); done()
     if item:
         with st.form('edit'+table+str(item['Id'])):
             name=st.text_input('Rename',item['Name'],max_chars=200)
             confirm=st.checkbox('Confirm deletion (only empty subjects/chapters can be deleted)')
             a,b=st.columns(2)
             save=a.form_submit_button('Rename'); delete=b.form_submit_button('Delete')
-            if save and name.strip(): write(f'UPDATE {table} SET Name=? WHERE Id=?',name.strip(),item['Id']); done()
-            if delete and confirm: write(f'DELETE FROM {table} WHERE Id=?',item['Id']); done('Deleted.')
+            if save and name.strip(): write(f'UPDATE {table.lower()} SET Name=? WHERE Id=?',name.strip(),item['Id']); done()
+            if delete and confirm: write(f'DELETE FROM {table.lower()} WHERE Id=?',item['Id']); done('Deleted.')
 
 
 def url_id(name):
@@ -134,9 +135,9 @@ def url_id(name):
         return None
 
 
-def save_route(nav, subject=None, chapter=None, question=None):
+def save_route(nav, subject=None, chapter=None, question=None, subsubject=None):
     route = {'page': nav}
-    for name, value in [('subject', subject), ('chapter', chapter), ('question', question)]:
+    for name, value in [('subject', subject), ('subsubject', subsubject), ('chapter', chapter), ('question', question)]:
         if value is not None:
             route[name] = str(value)
     if dict(st.query_params) != route:
@@ -155,14 +156,16 @@ def student_portal():
     if not state.get('route_initialized'):
         state.selected_subject = url_id('subject')
         state.selected_chapter = url_id('chapter')
+        state.selected_subsubject = url_id('subsubject')
         state.restore_question = url_id('question')
         state.route_initialized = True
     nav = st.sidebar.radio('Learning', pages, key='student_nav')
     if nav != 'Subject practice':
         save_route(nav, state.get('selected_subject') if nav == 'Mains practice' else None,
-                   state.get('selected_chapter') if nav == 'Mains practice' else None)
+                   state.get('selected_chapter') if nav == 'Mains practice' else None,
+                   subsubject=state.get('selected_subsubject') if nav == 'Mains practice' else None)
         state.restore_question = None
-    subjects = read('SELECT * FROM Subjects ORDER BY Name')
+    subjects = read('SELECT * FROM subjects ORDER BY Name')
     if nav == 'Dashboard':
         st.markdown('<div class="opsc-hero"><small>OPSC 2027 · PREPARATION HUB</small><strong>Prepare smarter. Progress every day.</strong><p>Explore subjects, practise questions and revise at your own pace.</p></div>', unsafe_allow_html=True)
         st.caption('Your progress in this browser session')
@@ -178,6 +181,7 @@ def student_portal():
                 state.student_nav = 'Subject practice'
                 state.selected_subject = last[0]
                 state.selected_chapter = last[1]
+                state.selected_subsubject = last[4] if len(last)>4 else None
             st.button('Resume practice', on_click=resume, type='primary')
         else:
             st.info('Choose Subject practice in the sidebar to begin.')
@@ -188,6 +192,7 @@ def student_portal():
             st.info('No subjects available yet.'); return
         def select_subject(sid):
             state.selected_subject = sid
+            state.selected_subsubject = None
             state.selected_chapter = None
             state.restore_question = None
             if state.student_nav == 'Dashboard': state.student_nav = 'Subject practice'
@@ -206,12 +211,33 @@ def student_portal():
                         st.button('Explore', key='subject_card'+str(item['Id']), on_click=select_subject, args=(item['Id'],), use_container_width=True)
             return
         if st.button('← All subjects'):
-            state.selected_subject=None; state.selected_chapter=None; st.rerun()
+            state.selected_subject=None; state.selected_subsubject=None; state.selected_chapter=None; state.restore_question=None; st.rerun()
         st.subheader(subject['Name'])
-        chapters = read('SELECT * FROM Chapters WHERE SubjectId=? ORDER BY Name',subject['Id'])
+        subs = read('SELECT * FROM subsubjects WHERE SubjectId=? ORDER BY Name',subject['Id'])
+        if state.get('selected_subsubject') is None and state.get('selected_chapter'):
+            old = read('SELECT SubSubjectId FROM chapters WHERE Id=? AND SubjectId=?',state.selected_chapter,subject['Id'])
+            if old: state.selected_subsubject = old[0]['SubSubjectId']
+        sub = next((x for x in subs if x['Id']==state.get('selected_subsubject')),None)
+        if sub is None:
+            save_route(nav, subject['Id'])
+            state.restore_question = None
+            if not subs: st.info('No subsubjects available yet.')
+            cols = st.columns(3)
+            for i,item in enumerate(subs):
+                with cols[i%3]:
+                    with st.container(border=True):
+                        st.markdown('<div class="opsc-icon" style="background:#e0e7ff">📂</div>',unsafe_allow_html=True)
+                        st.subheader(item['Name'])
+                        if st.button('Explore subsubject',key='sub_card'+str(item['Id']),use_container_width=True):
+                            state.selected_subsubject=item['Id']; state.selected_chapter=None; st.rerun()
+            return
+        if st.button('← All subsubjects'):
+            state.selected_subsubject=None; state.selected_chapter=None; state.restore_question=None; st.rerun()
+        st.caption(subject['Name']+' / '+sub['Name'])
+        chapters = read('SELECT * FROM chapters WHERE SubjectId=? AND SubSubjectId=? ORDER BY Name',subject['Id'],sub['Id'])
         chapter = next((x for x in chapters if x['Id']==state.get('selected_chapter')),None)
         if chapter is None:
-            save_route(nav, subject['Id'])
+            save_route(nav, subject['Id'], subsubject=sub['Id'])
             state.restore_question = None
             if not chapters: st.info('No chapters available yet.')
             cols=st.columns(3)
@@ -224,13 +250,13 @@ def student_portal():
                             state.selected_chapter=item['Id']; st.rerun()
             return
         if st.button('← All chapters'):
-            state.selected_chapter=None; st.rerun()
+            state.selected_chapter=None; state.restore_question=None; st.rerun()
         cid=chapter['Id']
-        st.caption(subject['Name']+' / '+chapter['Name'])
+        st.caption(subject['Name']+' / '+sub['Name']+' / '+chapter['Name'])
         st.header(chapter['Name'])
         if nav=='Mains practice':
-            save_route(nav, subject['Id'], cid)
-            mains=read('SELECT * FROM Mains WHERE ChapterId=? ORDER BY Id',cid)
+            save_route(nav, subject['Id'], cid, subsubject=sub['Id'])
+            mains=read('SELECT * FROM mains WHERE ChapterId=? ORDER BY Id',cid)
             if not mains: st.info('No Mains questions yet.')
             for q in mains:
                 with st.container(border=True):
@@ -239,18 +265,18 @@ def student_portal():
                     st.caption(f'{len(answer.split())} words')
                     with st.expander('Answer guidance'): st.write(q['Guidance'])
             return
-        state.last_chapter=(subject['Id'],cid,subject['Name'],chapter['Name'])
-        questions=read('SELECT * FROM Questions WHERE ChapterId=? ORDER BY Id',cid)
+        state.last_chapter=(subject['Id'],cid,subject['Name']+' / '+sub['Name'],chapter['Name'],sub['Id'])
+        questions=read('SELECT * FROM questions WHERE ChapterId=? ORDER BY Id',cid)
         scope='chapter'+str(cid)
         if not questions:
-            save_route(nav, subject['Id'], cid)
+            save_route(nav, subject['Id'], cid, subsubject=sub['Id'])
     else:
         st.header(nav)
         ids=sorted(bookmarks if nav=='Saved questions' else [k for k,v in results.items() if not v])
         questions=[]
         for start in range(0,len(ids),200):
             batch=ids[start:start+200]
-            questions.extend(read('SELECT * FROM Questions WHERE Id IN ('+','.join('?' for _ in batch)+') ORDER BY Id',*batch))
+            questions.extend(read('SELECT * FROM questions WHERE Id IN ('+','.join('?' for _ in batch)+') ORDER BY Id',*batch))
         scope=nav
     if not questions:
         st.info('No questions available in this view.'); return
@@ -271,7 +297,9 @@ def student_portal():
                 answers.pop(q['Id'],None); results.pop(q['Id'],None)
             state.pop('position'+scope,None); st.rerun()
     else: visible=questions
-    if not visible: st.info('No matching questions.'); return
+    if not visible:
+        if nav=='Subject practice': save_route(nav, subject['Id'], cid, subsubject=sub['Id'])
+        st.info('No matching questions.'); return
     poskey='position'+scope
     if nav == 'Subject practice':
         restore = state.pop('restore_question', None)
@@ -280,7 +308,7 @@ def student_portal():
     idx=min(max(state.get(poskey,0),0),len(visible)-1)
     q=visible[idx]; key=q['Id']; previous=answers.get(key)
     if nav == 'Subject practice':
-        save_route(nav, subject['Id'], cid, key)
+        save_route(nav, subject['Id'], cid, key, subsubject=sub['Id'])
     with st.container(border=True):
         a,b=st.columns([3,1])
         a.caption(f'Question {idx+1} of {len(visible)} • {q.get("Difficulty", "")}')
@@ -335,18 +363,22 @@ try:
                     else: st.error('Invalid password or admin password not configured.')
             st.stop()
         if st.sidebar.button('Sign out'): st.session_state.admin=False; st.rerun()
-        mode=st.sidebar.radio('Manage',['Subjects','Chapters','MCQs','Excel import','Mains'])
-    subjects=read('SELECT * FROM Subjects ORDER BY Name')
+        mode=st.sidebar.radio('Manage',['Subjects','SubSubjects','Chapters','MCQs','Excel import','Mains'])
+    subjects=read('SELECT * FROM subjects ORDER BY Name')
     if page=='Admin' and mode=='Subjects': manage_names('Subjects',subjects); st.stop()
     subject=choose('Subject',subjects,'subject')
     if not subject: st.stop()
-    chapters=read('SELECT * FROM Chapters WHERE SubjectId=? ORDER BY Name',subject['Id'])
-    if page=='Admin' and mode=='Chapters': manage_names('Chapters',chapters,subject['Id']); st.stop()
-    chapter=choose('Chapter',chapters,'chapter'+str(subject['Id']))
+    subs=read('SELECT * FROM subsubjects WHERE SubjectId=? ORDER BY Name',subject['Id'])
+    if mode=='SubSubjects': manage_names('SubSubjects',subs,subject['Id']); st.stop()
+    sub=choose('SubSubject',subs,'admin_sub'+str(subject['Id']))
+    if not sub: st.stop()
+    chapters=read('SELECT * FROM chapters WHERE SubjectId=? AND SubSubjectId=? ORDER BY Name',subject['Id'],sub['Id'])
+    if mode=='Chapters': manage_names('Chapters',chapters,subject['Id'],sub['Id']); st.stop()
+    chapter=choose('Chapter',chapters,'chapter'+str(sub['Id']))
     if not chapter: st.stop()
     cid=chapter['Id']
     if mode=='MCQs':
-        questions=read('SELECT * FROM Questions WHERE ChapterId=? ORDER BY Id',cid)
+        questions=read('SELECT * FROM questions WHERE ChapterId=? ORDER BY Id',cid)
         st.caption(f'{len(questions)} questions in this chapter')
         selected=st.selectbox('Question to edit', [None]+questions,format_func=lambda q:q['Question'] if q else 'Add new question')
         q=selected or {}; key=str(q.get('Id','new'))+str(cid)
@@ -355,9 +387,21 @@ try:
             values += [st.selectbox('Correct answer',list('ABCD'),index=list('ABCD').index(q.get('Correct','A'))),st.text_area('Explanation',q.get('Explanation','')),st.selectbox('Difficulty',['Easy','Medium','Hard'],index=['Easy','Medium','Hard'].index(q.get('Difficulty','Medium')))]
             if st.form_submit_button('Save question'):
                 if not valid(values): st.error('Complete all fields.')
-                elif selected: write('UPDATE Questions SET '+','.join(f+'=?' for f in FIELDS)+' WHERE Id=?',*values,q['Id']); done()
+                elif selected: write('UPDATE questions SET '+','.join(f+'=?' for f in FIELDS)+' WHERE Id=?',*values,q['Id']); done()
                 else: write(INSERT,cid,*values); done()
-        if selected and st.checkbox('Confirm question deletion',key='del'+key) and st.button('Delete question'): write('DELETE FROM Questions WHERE Id=?',q['Id']); done('Deleted.')
+        if selected and st.checkbox('Confirm question deletion',key='del'+key) and st.button('Delete question'): write('DELETE FROM questions WHERE Id=?',q['Id']); done('Deleted.')
+        if selected:
+            with st.expander('Move question to another chapter'):
+                dest_subject=choose('Destination subject',subjects,'move_subject')
+                if dest_subject:
+                    dest_subs=read('SELECT * FROM subsubjects WHERE SubjectId=? ORDER BY Name',dest_subject['Id'])
+                    dest_sub=choose('Destination subsubject',dest_subs,'move_sub'+str(dest_subject['Id']))
+                    if dest_sub:
+                        dest_chapters=read('SELECT * FROM chapters WHERE SubjectId=? AND SubSubjectId=? AND Id<>? ORDER BY Name',dest_subject['Id'],dest_sub['Id'],cid)
+                        dest=choose('Destination chapter',dest_chapters,'move_chapter'+str(dest_sub['Id']))
+                        if dest and st.button('Move selected question',key='move'+str(q['Id'])):
+                            write('UPDATE questions SET ChapterId=? WHERE Id=? AND ChapterId=?',dest['Id'],q['Id'],cid)
+                            done('Question moved.')
     elif mode=='Excel import':
         from openpyxl import load_workbook
         st.write('First worksheet headers: '+', '.join(FIELDS))
@@ -379,14 +423,14 @@ try:
                 else: st.warning('No questions found.')
             finally: wb.close()
     elif mode=='Mains':
-        mains=read('SELECT * FROM Mains WHERE ChapterId=? ORDER BY Id',cid)
+        mains=read('SELECT * FROM mains WHERE ChapterId=? ORDER BY Id',cid)
         q=st.selectbox('Mains question',[None]+mains,format_func=lambda x:x['Question'] if x else 'Add new') or {}
         with st.form('mains'+str(q.get('Id','new'))+str(cid)):
             text=st.text_area('Question',q.get('Question','')); guide=st.text_area('Answer guidance',q.get('Guidance',''))
             if st.form_submit_button('Save'):
                 if not text.strip() or not guide.strip(): st.error('Complete both fields.')
-                elif q: write('UPDATE Mains SET Question=?, Guidance=? WHERE Id=?',text,guide,q['Id']); done()
-                else: write('INSERT INTO Mains(ChapterId,Question,Guidance) VALUES (?,?,?)',cid,text,guide); done()
-        if q and st.checkbox('Confirm deletion') and st.button('Delete Mains question'): write('DELETE FROM Mains WHERE Id=?',q['Id']); done('Deleted.')
+                elif q: write('UPDATE mains SET Question=?, Guidance=? WHERE Id=?',text,guide,q['Id']); done()
+                else: write('INSERT INTO mains(ChapterId,Question,Guidance) VALUES (?,?,?)',cid,text,guide); done()
+        if q and st.checkbox('Confirm deletion') and st.button('Delete Mains question'): write('DELETE FROM mains WHERE Id=?',q['Id']); done('Deleted.')
 except Exception:
     st.error('Operation failed. Check database settings, duplicate names, or whether the record has dependent chapters/questions.')
